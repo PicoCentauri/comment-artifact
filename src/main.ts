@@ -2,7 +2,31 @@ import * as os from 'os'
 import * as path from 'path'
 import * as core from '@actions/core'
 import { getOctokit, context } from '@actions/github'
-import { DefaultArtifactClient } from '@actions/artifact'
+import {
+  type ArtifactClient,
+  DefaultArtifactClient,
+  type FindOptions
+} from '@actions/artifact'
+
+// GitHub's artifact listing can lag a few seconds behind a finished upload
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
+
+async function getArtifactWithRetry(
+  client: ArtifactClient,
+  name: string,
+  options: FindOptions
+) {
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      return await client.getArtifact(name, options)
+    } catch (error) {
+      if ((error as Error).name !== 'ArtifactNotFoundError') throw error
+      core.info(`Artifact '${name}' not listed yet, retrying in ${delay} ms`)
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+  return client.getArtifact(name, options)
+}
 
 export async function run(): Promise<void> {
   try {
@@ -59,7 +83,8 @@ export async function run(): Promise<void> {
 
     const artifact = new DefaultArtifactClient()
 
-    const { artifact: targetArtifact } = await artifact.getArtifact(
+    const { artifact: targetArtifact } = await getArtifactWithRetry(
+      artifact,
       inputs.name,
       { findBy }
     )

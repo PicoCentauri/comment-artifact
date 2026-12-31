@@ -193,6 +193,47 @@ describe('main.ts', () => {
     })
   })
 
+  describe('artifact listing lag', () => {
+    const notFound = Object.assign(new Error('Artifact not found'), {
+      name: 'ArtifactNotFoundError'
+    })
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      mockGetArtifact.mockReset()
+      mockPullsUpdate.mockClear()
+      mockSetFailed.mockClear()
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    it('links the artifact once it appears in the listing', async () => {
+      mockGetArtifact
+        .mockRejectedValueOnce(notFound)
+        .mockResolvedValue({ artifact: { id: 123, size: 456 } })
+
+      const done = run()
+      await jest.runAllTimersAsync()
+      await done
+
+      expect(mockGetArtifact).toHaveBeenCalledTimes(2)
+      expect(mockPullsUpdate).toHaveBeenCalled()
+    })
+
+    it('fails when the artifact never appears', async () => {
+      mockGetArtifact.mockRejectedValue(notFound)
+
+      const done = run()
+      await jest.runAllTimersAsync()
+      await done
+
+      expect(mockGetArtifact).toHaveBeenCalledTimes(5)
+      expect(mockSetFailed).toHaveBeenCalledWith('Artifact not found')
+    })
+  })
+
   describe('PR body update', () => {
     it('calls pulls.get with the correct owner, repo and PR number', async () => {
       await run()
