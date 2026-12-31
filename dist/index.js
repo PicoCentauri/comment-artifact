@@ -124585,6 +124585,22 @@ If the error persists, please check whether Actions and API requests are operati
     }
 }
 
+// GitHub's artifact listing can lag a few seconds behind a finished upload
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+async function getArtifactWithRetry(client, name, options) {
+    for (const delay of RETRY_DELAYS_MS) {
+        try {
+            return await client.getArtifact(name, options);
+        }
+        catch (error) {
+            if (error.name !== 'ArtifactNotFoundError')
+                throw error;
+            info(`Artifact '${name}' not listed yet, retrying in ${delay} ms`);
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+    }
+    return client.getArtifact(name, options);
+}
 async function run() {
     try {
         if (!context$2.payload.pull_request) {
@@ -124625,7 +124641,7 @@ async function run() {
         };
         info(`Owner: ${repositoryOwner}, Repo: ${repositoryName}, Run ID: ${inputs.runID}`);
         const artifact = new DefaultArtifactClient();
-        const { artifact: targetArtifact } = await artifact.getArtifact(inputs.name, { findBy });
+        const { artifact: targetArtifact } = await getArtifactWithRetry(artifact, inputs.name, { findBy });
         if (!targetArtifact) {
             throw new Error(`Artifact '${inputs.name}' not found`);
         }
